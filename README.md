@@ -12,7 +12,10 @@ Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this pay
 
 **Tested:** Star Wars: Galactic Racer ✅ · PS2 games via PS5SX2 (e.g. NFS Underground 2) ✅ · Sonic CrossWorlds ✅ · Fast & Furious Arcade (steering + centering force, no rumble from the game)
 
-**➡️ [Download the latest release](https://github.com/igorgump/OmniPad-PS5-T598/releases/latest)** · Setup: base in **PC mode**. Rotation can be set on the wheel; most arcade games feel better at **270° or 360°**. Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#%EF%B8%8F-thrustmaster-t598-wheel-as-a-controller).
+**➡️ [Download the latest release](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases/latest)** · Setup: base in **PC mode**. Rotation can be set on the wheel; most arcade games feel better at **270° or 360°**. Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#%EF%B8%8F-thrustmaster-t598-wheel-as-a-controller).
+
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/igorgump)
+*Enjoying it? A coffee helps me keep adding controllers ☕*
 
 *Built on OmniPad PS5, the universal controller engine for PlayStation 5 (FW 7.00 – 13.60). Everything below this note describes the original project.*
 
@@ -30,7 +33,7 @@ Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this pay
 >
 > The T598 controller support was also sent to the official project in [pull request #23](https://github.com/diegobarbosaa/OmniPad-PS5/pull/23). For everything else, use and support the [official project](https://github.com/diegobarbosaa/OmniPad-PS5).
 >
-> **Download:** the ready-to-load `.elf` with T598 support is on the [Releases page](https://github.com/igorgump/OmniPad-PS5/releases).
+> **Download:** the ready-to-load `.elf` with T598 support is on the [Releases page](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases).
 
 > ### ⚖️ Legal Disclaimer & Fair Use Notice
 > This is an independent open-source research project developed strictly for **educational, accessibility, and hardware interoperability purposes** (allowing third-party controllers and adaptive peripherals to function on the console).
