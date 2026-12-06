@@ -28,6 +28,8 @@ host-test:
 	@mkdir -p $(BUILD)
 	clang -O2 -Isrc -DLIGHTGUN_START_STICK=0 src/lightgun.c tests/test_lightgun.c -lm -o $(BUILD)/test_lightgun
 	./$(BUILD)/test_lightgun
+	clang -O2 -Isrc src/wheels.c src/usb_controllers.c src/profiles.c src/util.c src/log.c tests/test_wheels.c -o $(BUILD)/test_wheels
+	./$(BUILD)/test_wheels
 	clang -O2 -Isrc src/usb_controllers.c src/profiles.c src/util.c src/log.c tests/test_parsers.c -o $(BUILD)/test_parsers
 	./$(BUILD)/test_parsers
 	clang -O2 -Isrc tests/test_vpad_abi.c -o $(BUILD)/test_vpad_abi

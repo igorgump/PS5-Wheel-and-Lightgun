@@ -1,6 +1,7 @@
 #include "usb_hotplug.h"
 #include "usb_controllers.h"
 #include "lightgun.h"
+#include "wheels.h"
 #include "vib_bridge.h"
 #include "ps5_vpad.h"
 #include "log.h"
@@ -430,6 +431,172 @@ static int t598_send(usb_slot_device_t *dev, const uint8_t *pkt, int len, int if
 }
 #endif
 
+#if WHEELS_ENABLE
+/* ---- Other racing wheels (wheels.h): inspector, layout and force feedback ---- */
+
+static void wheel_log_hex(const char *what, const uint8_t *p, int n)
+{
+    char line[32 * 3 + 1];
+    for (int off = 0; off < n; off += 32) {
+        int k = 0;
+        line[0] = 0;
+        for (int j = off; j < n && j < off + 32; j++)
+            k += snprintf(line + k, sizeof(line) - (size_t)k, "%02x ", p[j]);
+        log_line("usb_hotplug: wheel %s +%03d: %s", what, off, line);
+    }
+}
+
+/* GET_DESCRIPTOR(HID report) for one interface. A read: the wheel is not changed. */
+static int wheel_read_report_desc(int fd, int iface, int want, uint8_t *buf, int max)
+{
+    struct usb_ctl_request req;
+    if (want <= 0 || want > max) want = max;
+    memset(&req, 0, sizeof(req));
+    req.ucr_request.bmRequestType = 0x81;
+    req.ucr_request.bRequest = 0x06;
+    USETW(req.ucr_request.wValue, 0x2200);
+    USETW(req.ucr_request.wIndex, iface);
+    USETW(req.ucr_request.wLength, want);
+    req.ucr_data = buf;
+    req.ucr_flags = USB_SHORT_XFER_OK;
+    if (ioctl(fd, USB_DO_REQUEST, &req) != 0) return -1;
+    return req.ucr_actlen > 0 ? (int)req.ucr_actlen : want;
+}
+
+static void wheel_log_layout(const wheel_layout_t *l)
+{
+    static const char *names[WHEEL_AXES] = { "X", "Y", "Z", "Rx", "Ry", "Rz", "Slider", "Dial" };
+    log_line("usb_hotplug: wheel layout: report id %u, %u bits, %d buttons, hat %s",
+             l->report_id, l->report_bits, l->button_count, l->hat.present ? "yes" : "no");
+    for (int a = 0; a < WHEEL_AXES; a++) {
+        const wheel_field_t *f = &l->axis[a];
+        if (f->present)
+            log_line("usb_hotplug: wheel layout:   %s at bit %u, %u bits, %ld..%ld",
+                     names[a], f->bit, f->size, (long)f->lmin, (long)f->lmax);
+    }
+}
+
+/* Log the wheel's descriptors (bcdDevice, configuration, HID report descriptors) and,
+ * if `layout` is given, parse the first report descriptor that has a steering axis. */
+static int wheel_inspect(int fd, uint16_t vid, uint16_t pid, wheel_layout_t *layout, int *hid_iface)
+{
+    struct usb_device_descriptor dd;
+    if (ioctl(fd, USB_GET_DEVICE_DESC, &dd) == 0)
+        log_line("usb_hotplug: wheel %04x:%04x bcdDevice %04x class %02x/%02x/%02x",
+                 vid, pid, UGETW(dd.bcdDevice), dd.bDeviceClass, dd.bDeviceSubClass, dd.bDeviceProtocol);
+
+    struct usb_gen_descriptor desc;
+    uint8_t raw[512];
+    memset(&desc, 0, sizeof(desc));
+    memset(raw, 0, sizeof(raw));
+    desc.ugd_data = raw;
+    desc.ugd_maxlen = sizeof(raw);
+    if (ioctl(fd, USB_GET_FULL_DESC, &desc) != 0) {
+        log_line("usb_hotplug: wheel: USB_GET_FULL_DESC failed (%s)", strerror(errno));
+        return 0;
+    }
+    int len = desc.ugd_actlen;
+    if (len <= 0 || len > (int)sizeof(raw)) len = (int)sizeof(raw);
+    wheel_log_hex("config", raw, len);
+
+    int found = 0, cur_iface = 0, cur_class = 0;
+    for (int off = 0; off + 2 <= len; ) {
+        int n = raw[off];
+        if (n < 2 || off + n > len) break;
+        uint8_t type = raw[off + 1];
+        if (type == 0x04 && n >= 9) {
+            cur_iface = raw[off + 2];
+            cur_class = raw[off + 5];
+        } else if (type == 0x21 && n >= 9 && cur_class == 0x03) {
+            uint8_t rd[1024];
+            int want = raw[off + 7] | (raw[off + 8] << 8);
+            int got = wheel_read_report_desc(fd, cur_iface, want, rd, (int)sizeof(rd));
+            if (got <= 0) {
+                log_line("usb_hotplug: wheel: interface %d report descriptor read failed (%s)", cur_iface, strerror(errno));
+            } else {
+                log_line("usb_hotplug: wheel: interface %d report descriptor, %d bytes", cur_iface, got);
+                wheel_log_hex("report descriptor", rd, got);
+                if (!found && layout && wheel_parse_report_desc(rd, (size_t)got, layout)) {
+                    found = 1;
+                    if (hid_iface) *hid_iface = cur_iface;
+                    wheel_log_layout(layout);
+                }
+            }
+        }
+        off += n;
+    }
+    return found;
+}
+
+/* Send one force feedback command: interrupt OUT first, HID SET_REPORT if the wheel won't take it */
+static int wheel_send(usb_slot_device_t *dev, const uint8_t *pkt, int len, int iface, int *use_ctrl, int step)
+{
+    if (!*use_ctrl && dev->use_fs && dev->has_out) {
+        struct usb_fs_endpoint *ep = &dev->endpoints[dev->out_index];
+        memcpy(dev->tx_buf, pkt, (size_t)len);
+        dev->fs_len[dev->out_index] = (uint32_t)len;
+        ep->timeout = 200;
+        ep->status = 0xff;
+        struct usb_fs_start start;
+        memset(&start, 0, sizeof(start));
+        start.ep_index = dev->out_index;
+        int started = ioctl(dev->fd, USB_FS_START, &start) == 0;
+        int done = 0, status = -1;
+        long deadline = now_ms() + 400;
+        while (started && now_ms() < deadline) {
+            struct usb_fs_complete c;
+            memset(&c, 0, sizeof(c));
+            c.ep_index = dev->out_index;
+            if (ioctl(dev->fd, USB_FS_COMPLETE, &c) == 0) {
+                if (c.ep_index != dev->out_index) continue;
+                done = 1;
+                status = (int)ep->status;
+                break;
+            }
+            if (errno != EBUSY) { status = -errno; break; }
+            usleep(2000);
+        }
+        if (done && (status == USB_ERR_NORMAL_COMPLETION || status == USB_ERR_SHORT_XFER)) {
+            log_line("usb_hotplug: wheel FFB pkt %d [%02x %02x %02x %02x] interrupt OK", step, pkt[0], pkt[1], pkt[2], pkt[3]);
+            return 0;
+        }
+        if (!done && started) {
+            struct usb_fs_stop stop;
+            memset(&stop, 0, sizeof(stop));
+            stop.ep_index = dev->out_index;
+            ioctl(dev->fd, USB_FS_STOP, &stop);
+            for (int i = 0; i < 20; i++) {
+                struct usb_fs_complete c;
+                memset(&c, 0, sizeof(c));
+                if (ioctl(dev->fd, USB_FS_COMPLETE, &c) == 0) break;
+                usleep(2000);
+            }
+        }
+        log_line("usb_hotplug: wheel FFB pkt %d interrupt failed (started=%d done=%d status=%d) - switching to control requests",
+                 step, started, done, status);
+        *use_ctrl = 1;
+    }
+
+    struct usb_ctl_request req;
+    uint8_t buf[64];
+    memcpy(buf, pkt, (size_t)len);
+    memset(&req, 0, sizeof(req));
+    req.ucr_request.bmRequestType = 0x21;
+    req.ucr_request.bRequest = 0x09;              /* SET_REPORT */
+    USETW(req.ucr_request.wValue, 0x0200);        /* output report, no report ID */
+    USETW(req.ucr_request.wIndex, iface);
+    USETW(req.ucr_request.wLength, len);
+    req.ucr_data = buf;
+    if (ioctl(dev->fd, USB_DO_REQUEST, &req) == 0) {
+        log_line("usb_hotplug: wheel FFB pkt %d [%02x %02x %02x %02x] control OK", step, pkt[0], pkt[1], pkt[2], pkt[3]);
+        return 0;
+    }
+    log_line("usb_hotplug: wheel FFB pkt %d [%02x %02x %02x %02x] control failed (%s)",
+             step, pkt[0], pkt[1], pkt[2], pkt[3], strerror(errno));
+    return -1;
+}
+#endif /* WHEELS_ENABLE */
+
 /* ---- Mayflash DolphinBar: interface 0 = keyboard, interface 1 = mouse + media keys ---- */
 
 static void bar_find_in_endpoints(int fd, uint8_t ep_for_iface[2])
@@ -745,6 +912,44 @@ static void *usb_reader_worker(void *arg)
     log_line("usb_hotplug: Reader thread started for slot %d (%s on %s)",
              dev->slot, dev->name, dev->dev_path);
 
+#if WHEELS_ENABLE
+    wheel_layout_t wl;
+    wheel_state_t ws;
+    const wheel_profile_t *wp = NULL;
+    int wheel_ffb_on = 0, wheel_iface = 0, wheel_use_ctrl = 0;
+    long wheel_raw_until = 0, wheel_raw_t = 0;
+    uint8_t wheel_last[64];
+    int wheel_last_n = 0;
+    memset(&wl, 0, sizeof(wl));
+    memset(&ws, 0, sizeof(ws));
+    if (dev->type == CTRL_WHEEL) {
+        wp = wheel_find(dev->vid, dev->pid);
+#ifdef __PROSPERO__
+        if (!wheel_inspect(dev->fd, dev->vid, dev->pid, &wl, &wheel_iface))
+            log_line("usb_hotplug: wheel: no steering axis found in the descriptors; logging raw reports only");
+#endif
+        wheel_raw_until = now_ms() + WHEEL_RAW_LOG_SEC * 1000L;
+        notify_ps5("%s: experimental support. Please share your OmniPad log", dev->name);
+#ifdef __PROSPERO__
+        if (wp && wp->ffb == WHEEL_FFB_LOGITECH && wl.ok && dev->fd >= 0) {
+            uint8_t pkt[7];
+            int sent = 0, failed = 0;
+            for (int step = 0; ; step++) {
+                int len = wheel_lg_start_packet(step, pkt);
+                if (len == 0) break;
+                if (len < 0) continue;
+                if (wheel_send(dev, pkt, len, wheel_iface, &wheel_use_ctrl, step) == 0) sent++;
+                else failed++;
+                usleep(10000);
+            }
+            wheel_ffb_on = sent > 0;
+            log_line("usb_hotplug: wheel centering spring: %d sent, %d failed (spring %d%%, range %d)",
+                     sent, failed, WHEEL_LG_SPRING_PCT, WHEEL_LG_RANGE_DEG);
+        }
+#endif
+    }
+#endif
+
 #ifdef __PROSPERO__
     int is_xbox_one = (dev->type == CTRL_XBOX_XINPUT && dev->vid == 0x045e && dev->pid != 0x028e);
     int is_genuine_x360 = (dev->type == CTRL_XBOX_XINPUT && dev->vid == 0x045e && dev->pid == 0x028e);
@@ -853,10 +1058,27 @@ static void *usb_reader_worker(void *arg)
 
         if (n > 0) {
             consecutive_errors = 0;
-            int parsed = usb_parse_input_report(dev->type, report, (size_t)n, &st);
+            int parsed;
+#if WHEELS_ENABLE
+            if (dev->type == CTRL_WHEEL) {
+                /* Layout from the wheel's own descriptor; never the generic gamepad guess */
+                parsed = wheel_parse_input(wp, &wl, &ws, report, (size_t)n, &st);
+                int keep = n > (int)sizeof(wheel_last) ? (int)sizeof(wheel_last) : n;
+                if (cur_time < wheel_raw_until && cur_time - wheel_raw_t >= 100 &&
+                    (keep != wheel_last_n || memcmp(report, wheel_last, (size_t)keep) != 0)) {
+                    wheel_raw_t = cur_time;
+                    memcpy(wheel_last, report, (size_t)keep);
+                    wheel_last_n = keep;
+                    wheel_log_hex("input", report, n);
+                }
+            } else
+#endif
+            {
+            parsed = usb_parse_input_report(dev->type, report, (size_t)n, &st);
             /* The T598 also sends vendor/force-feedback reports; don't misread them as a gamepad */
             if (!parsed && dev->type != CTRL_THRUSTMASTER_T598) {
                 parsed = usb_parse_input_report(CTRL_GENERIC_HID, report, (size_t)n, &st);
+            }
             }
             if (parsed) {
                 st.conn_type = dev->conn_type;
@@ -907,6 +1129,18 @@ static void *usb_reader_worker(void *arg)
 
 
 #ifdef __PROSPERO__
+#if WHEELS_ENABLE
+    if (wheel_ffb_on && dev->fd >= 0) {
+        uint8_t pkt[7];
+        for (int step = 0; ; step++) {
+            int len = wheel_lg_stop_packet(step, pkt);
+            if (len <= 0) break;
+            if (wheel_send(dev, pkt, len, wheel_iface, &wheel_use_ctrl, 100 + step) < 0) break;
+            usleep(10000);
+        }
+        log_line("usb_hotplug: wheel force feedback released on slot %d", dev->slot);
+    }
+#endif
 #if T598_FFB_ENABLE
     /* Release the motor before letting go of the wheel */
     if (t598_rumble_on) {
@@ -1035,6 +1269,16 @@ static void probe_usb_devices(void)
             if (ctype == CTRL_UNKNOWN) {
                 ctype = usb_inspect_descriptors(fd, &ctrl_name);
             }
+#if WHEELS_ENABLE
+            /* Other racing wheels: only devices nothing above recognized */
+            if (ctype == CTRL_UNKNOWN) {
+                const wheel_profile_t *w = wheel_find(vid, pid);
+                if (w && w->supported) {
+                    ctype = CTRL_WHEEL;
+                    ctrl_name = w->name;
+                }
+            }
+#endif
 
             if (vid != 0 || pid != 0) {
                 uint32_t packed = ((uint32_t)vid << 16) | pid;
@@ -1042,6 +1286,22 @@ static void probe_usb_devices(void)
                     s_last_seen[bus][dev] = packed;
                     log_line("usb_hotplug: Device discovered on %s (VID 0x%04x, PID 0x%04x, type %d: %s)",
                              path, vid, pid, (int)ctype, ctrl_name ? ctrl_name : "unrecognized");
+#if WHEELS_ENABLE && defined(__PROSPERO__)
+                    /* Wheel inspector: log a wheel we can't drive yet, but leave it alone */
+                    if (ctype == CTRL_UNKNOWN && wheel_is_candidate(vid, pid)) {
+                        const wheel_profile_t *w = wheel_find(vid, pid);
+                        const char *wname = w ? w->name : "Racing wheel";
+                        wheel_layout_t lay;
+                        wheel_inspect(fd, vid, pid, &lay, NULL);
+                        log_line("usb_hotplug: %s (%04x:%04x) is not supported yet; descriptors logged above",
+                                 wname, vid, pid);
+                        if (w && w->hint)
+                            notify_ps5("%s: %s", wname, w->hint);
+                        else
+                            notify_ps5("%s (%04x:%04x) found, not supported yet. Share your OmniPad log to help add it",
+                                       wname, vid, pid);
+                    }
+#endif
                 }
             }
 
