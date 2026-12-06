@@ -11,6 +11,8 @@ Built on **[OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5)** by **[@
 [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/igorgump)
 *Enjoying it? A coffee helps me keep adding controllers ☕*
 
+> 🧪 **Stable vs test builds:** the **Latest** release is always the tested one. Builds for new controllers are published as **Pre-release** (beta) for testers first, and older releases stay on the [Releases page](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases) if you ever need to go back.
+
 ---
 
 ## 🔫 Sharpshooter: Wii Remote light gun for PS5

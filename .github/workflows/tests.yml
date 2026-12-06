@@ -1,0 +1,15 @@
+# Runs the host tests (parsers, T598, light gun, virtual pad layout...) on every push
+# and pull request, so a change that breaks something shows a red X before any release.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run host tests
+        run: make host-test
