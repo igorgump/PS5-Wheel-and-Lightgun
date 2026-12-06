@@ -1,5 +1,74 @@
-# OmniPad PS5 – Thrustmaster T598 Edition 🏎️
-### Play PS5 games that don't support racing wheels with your Thrustmaster T598, with force feedback
+# PS5 Wheel and Lightgun 🏎️🔫
+### Thrustmaster T598 wheel and Wii Remote light gun on PS5, in games that only accept a controller
+
+Built on **[OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5)** by **[@diegobarbosaa](https://github.com/diegobarbosaa)**. This fork adds two things:
+
+- **🔫 Sharpshooter:** a Wii Remote + Mayflash DolphinBar as a light gun in PS1, PS2, arcade and Dreamcast emulators.
+- **🏎️ Thrustmaster T598:** play games without wheel support with your wheel, with force feedback.
+
+**➡️ [Download Sharpshooter-PS5.elf](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases/latest)** (one payload with both the light gun and the wheel)
+
+---
+
+## 🔫 Sharpshooter: Wii Remote light gun for PS5
+
+Point the Wii Remote at the TV and shoot. OmniPad reads where you point from the Mayflash DolphinBar and turns it into a controller the emulator understands.
+
+### Setup
+1. Set the **Mayflash DolphinBar to mode 2** (press its mode button until LED 2 lights).
+2. Pair the Wii Remote: press the bar's sync button, then the red sync button on the remote.
+3. Put the bar above or below the TV and plug it into the PS5.
+4. Load **Sharpshooter-PS5.elf** with your payload loader. A notification shows the DolphinBar connecting.
+
+### Three aiming modes
+Each emulator reads aiming in its own way, so Sharpshooter has three modes. It starts in **follow** mode.
+
+**To switch: hold 1 and press +** (or −). A PS5 notification shows the new mode. The order is tilt → stick → follow → tilt.
+
+| Mode | How the aim is sent | Use it for |
+|---|---|---|
+| **Follow** (start) | Left stick moves the game's cursor until it reaches where you point | PS2 games played with a DualShock in **PS5SX2**, **Dreamcast** (RetroArch Flycast) |
+| **Stick** | Left stick position = where you point | **RetroArch MAME** (arcade light gun games), **PS5SX2 with GunCon 2** |
+| **Tilt** | DualSense motion sensor = where you point | **PSXS5** (PS1 light gun games aimed by tilting the DualSense) |
+
+**Follow mode tips**
+- If the cursor stops short of where you point or overshoots, **hold − and press D-pad up** (faster) **or down** (slower). Each press changes the speed by 25% and shows it on screen.
+- If the cursor drifts, point at an edge of the screen for a moment. That pushes the cursor into the edge and puts it back in sync.
+- Set the emulator's analog deadzone to 0.
+
+### Buttons
+
+| Wii Remote | Follow / Stick mode | Tilt mode |
+|---|---|---|
+| **B** (trigger) | Cross | R2 |
+| **A** | Circle | Cross |
+| **1** | Square | Circle |
+| **2** | Triangle | Square |
+| **D-pad** | D-pad | D-pad |
+| **+** | Options | Options |
+| **−** | Touchpad (RetroArch: Select / coin) | Touchpad |
+| **Hold + for 1 s** | PS button (PS5 home menu) | PS button |
+| **1 + 2** | R3 (hold 1 s: PS button) | R3 (hold 1 s: PS button) |
+| **1 + +** (or 1 + −) | Switch the aiming mode | Switch the aiming mode |
+
+### Emulator settings
+- **PSXS5 (PS1):** switch to **tilt** mode and use the game's light gun option aimed by the DualSense motion sensor. Tested: *Time Crisis*.
+- **RetroArch MAME:** switch to **stick** mode. In MAME's input options set joystick **deadzone 0**, **saturation** to the maximum, and **light gun mode: none**, so the gun is aimed by the stick. Tested: *Alien 3: The Gun*, *Virtua Cop* (2 players).
+- **PS5SX2 (PS2):**
+  - Games played with a DualShock: **follow** mode. Tested.
+  - Or set the USB port to **GunCon 2**, bind *Relative Left/Right/Up/Down* to the left stick, and use **stick** mode.
+- **RetroArch Dreamcast (Flycast):** **follow** mode.
+
+### Two players
+1. Use **two DolphinBars**, each in mode 2 with its own Wii Remote, both plugged into the PS5. Each one becomes its own controller.
+2. **Cover one bar's infrared lights with tape** and put the bars next to each other. Both remotes aim using the other bar's lights, so they don't get confused.
+3. Log a second PS5 user (or a guest) in on player 2's controller, and set player 2's port in the emulator.
+
+Each Wii Remote switches its own mode.
+
+---
+
+## 🏎️ Thrustmaster T598 wheel as a controller
 
 Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this payload they accept your **Thrustmaster T598** too: the game thinks it's a controller, and you drive with the wheel and pedals.
 
@@ -12,7 +81,9 @@ Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this pay
 
 **Tested:** Star Wars: Galactic Racer ✅ · PS2 games via PS5SX2 (e.g. NFS Underground 2) ✅ · Sonic CrossWorlds ✅ · Fast & Furious Arcade (steering + centering force, no rumble from the game)
 
-**➡️ [Download the latest release](https://github.com/igorgump/OmniPad-PS5-T598/releases/latest)** · Setup: base in **PC mode**. Rotation can be set on the wheel; most arcade games feel better at **270° or 360°**. Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#%EF%B8%8F-thrustmaster-t598-wheel-as-a-controller).
+Setup: base in **PC mode**. Rotation can be set on the wheel; most arcade games feel better at **270° or 360°**. Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#%EF%B8%8F-thrustmaster-t598-wheel-as-a-controller).
+
+---
 
 *Built on OmniPad PS5, the universal controller engine for PlayStation 5 (FW 7.00 – 13.60). Everything below this note describes the original project.*
 
@@ -30,7 +101,9 @@ Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this pay
 >
 > The T598 controller support was also sent to the official project in [pull request #23](https://github.com/diegobarbosaa/OmniPad-PS5/pull/23). For everything else, use and support the [official project](https://github.com/diegobarbosaa/OmniPad-PS5).
 >
-> **Download:** the ready-to-load `.elf` with T598 support is on the [Releases page](https://github.com/igorgump/OmniPad-PS5/releases).
+> **Sharpshooter (light gun):** a Wii Remote + Mayflash DolphinBar as a light gun in PS1, PS2, arcade and Dreamcast emulators, with three aiming modes (tilt, stick, follow) and two-player support. See the Sharpshooter section at the top.
+>
+> **Download:** the ready-to-load `.elf` is on the [Releases page](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases).
 
 > ### ⚖️ Legal Disclaimer & Fair Use Notice
 > This is an independent open-source research project developed strictly for **educational, accessibility, and hardware interoperability purposes** (allowing third-party controllers and adaptive peripherals to function on the console).

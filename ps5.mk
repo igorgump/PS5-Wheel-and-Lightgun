@@ -14,7 +14,7 @@ LDLIBS    += -lScePad -lSceUserService -lSceSystemService -lSceAppInstUtil -ldl
 SRCS := src/util.c src/log.c src/profiles.c \
         src/usb_controllers.c src/usb_hotplug.c \
         src/shellui_inject.c src/ps5_vpad.c \
-        src/vib_hook.c src/vib_bridge.c \
+        src/vib_hook.c src/vib_bridge.c src/lightgun.c \
         src/web.c src/tcp_stream.c src/main.c
 
 OBJS := $(patsubst src/%.c,$(BUILD)/%.o,$(SRCS))

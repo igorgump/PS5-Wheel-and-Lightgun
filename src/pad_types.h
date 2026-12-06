@@ -102,6 +102,9 @@ typedef struct {
     uint16_t        touch_x, touch_y;
     int16_t         accel[3];
     int16_t         gyro[3];
+    /* Light gun: the tilt to report (orientation quaternion x, y, z, w); see lightgun.h */
+    uint8_t         has_aim;
+    float           aim_q[4];
 
     /* Battery & Status */
     uint8_t         battery_level;   /* 0 - 100% */

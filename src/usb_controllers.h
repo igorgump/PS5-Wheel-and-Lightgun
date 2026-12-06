@@ -13,7 +13,8 @@ typedef enum {
     CTRL_XBOX_XINPUT,
     CTRL_8BITDO_ADAPTER,
     CTRL_GENERIC_HID,
-    CTRL_THRUSTMASTER_T598
+    CTRL_THRUSTMASTER_T598,
+    CTRL_MAYFLASH_BAR       /* Mayflash DolphinBar in a mouse mode: Wii Remote as a light gun (lightgun.h) */
 } usb_controller_type_t;
 
 /* T598 steering sensitivity in percent. 100 = full wheel lock gives full stick.

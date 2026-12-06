@@ -1,5 +1,6 @@
 #include "usb_hotplug.h"
 #include "usb_controllers.h"
+#include "lightgun.h"
 #include "vib_bridge.h"
 #include "ps5_vpad.h"
 #include "log.h"
@@ -429,6 +430,305 @@ static int t598_send(usb_slot_device_t *dev, const uint8_t *pkt, int len, int if
 }
 #endif
 
+/* ---- Mayflash DolphinBar: interface 0 = keyboard, interface 1 = mouse + media keys ---- */
+
+static void bar_find_in_endpoints(int fd, uint8_t ep_for_iface[2])
+{
+    struct usb_gen_descriptor desc;
+    uint8_t raw[512];
+    int cur_iface = -1;
+    ep_for_iface[0] = ep_for_iface[1] = 0;
+    memset(&desc, 0, sizeof(desc));
+    memset(raw, 0, sizeof(raw));
+    desc.ugd_data = raw;
+    desc.ugd_maxlen = sizeof(raw);
+    if (ioctl(fd, USB_GET_FULL_DESC, &desc) != 0) {
+        log_line("usb_hotplug: light gun: USB_GET_FULL_DESC failed (%s)", strerror(errno));
+        return;
+    }
+    int len = desc.ugd_actlen;
+    if (len <= 0 || len > (int)sizeof(raw)) len = (int)sizeof(raw);
+    for (int off = 0; off + 2 <= len; ) {
+        int n = raw[off];
+        if (n < 2 || off + n > len) break;
+        uint8_t type = raw[off + 1];
+        if (type == 0x04 && n >= 9) {
+            cur_iface = raw[off + 2];
+            log_line("usb_hotplug: light gun: interface %d class %02x/%02x/%02x, %d endpoints",
+                     raw[off + 2], raw[off + 5], raw[off + 6], raw[off + 7], raw[off + 4]);
+        } else if (type == 0x05 && n >= 7) {
+            uint8_t addr = raw[off + 2], attr = raw[off + 3] & 0x03;
+            log_line("usb_hotplug: light gun:   endpoint 0x%02x attr %02x maxpacket %d interval %d",
+                     addr, raw[off + 3], raw[off + 4] | (raw[off + 5] << 8), raw[off + 6]);
+            if ((addr & 0x80) && attr == 0x03 && cur_iface >= 0 && cur_iface < 2 && !ep_for_iface[cur_iface])
+                ep_for_iface[cur_iface] = addr;
+        }
+        off += n;
+    }
+}
+
+static int bar_setup(usb_slot_device_t *sdev)
+{
+    /* The PS5 uses the bar as its own mouse and keyboard: take both interfaces from it */
+    for (int i = 0; i < 2; i++) {
+        int iface = i;
+        int active = ioctl(sdev->fd, USB_IFACE_DRIVER_ACTIVE, &iface) == 0;
+        int detached = -1;
+        if (active) {
+            iface = i;
+            detached = ioctl(sdev->fd, USB_IFACE_DRIVER_DETACH, &iface) == 0 ? 1 : 0;
+        }
+        log_line("usb_hotplug: light gun: interface %d system driver %s%s%s", i,
+                 active ? "attached" : "not attached",
+                 detached == 1 ? ", detached" : detached == 0 ? ", detach failed: " : "",
+                 detached == 0 ? strerror(errno) : "");
+        iface = i;
+        ioctl(sdev->fd, USB_CLAIM_INTERFACE, &iface);
+    }
+
+    uint8_t eps[2];
+    bar_find_in_endpoints(sdev->fd, eps);
+    if (!eps[0]) eps[0] = 0x81;
+    if (!eps[1]) eps[1] = 0x82;
+
+    struct usb_fs_init init;
+    memset(sdev->endpoints, 0, sizeof(sdev->endpoints));
+    memset(&init, 0, sizeof(init));
+    init.pEndpoints = sdev->endpoints;
+    init.ep_index_max = 2;
+    if (ioctl(sdev->fd, USB_FS_INIT, &init) != 0) {
+        log_line("usb_hotplug: light gun: USB_FS_INIT failed (%s)", strerror(errno));
+        return 0;
+    }
+    /* index 0: the mouse (interface 1), index 1: the keyboard (interface 0) */
+    const uint8_t want[2] = { eps[1], eps[0] };
+    int opened = 0;
+    for (int idx = 0; idx < 2; idx++) {
+        struct usb_fs_open o;
+        memset(&o, 0, sizeof(o));
+        o.max_bufsize = 64;
+        o.max_frames = 1;
+        o.ep_index = (uint8_t)idx;
+        o.ep_no = want[idx];
+        if (ioctl(sdev->fd, USB_FS_OPEN, &o) == 0) {
+            opened |= 1 << idx;
+        } else {
+            log_line("usb_hotplug: light gun: USB_FS_OPEN 0x%02x failed (%s)", want[idx], strerror(errno));
+        }
+    }
+    if (!(opened & 1)) {
+        struct usb_fs_uninit u;
+        memset(&u, 0, sizeof(u));
+        ioctl(sdev->fd, USB_FS_UNINIT, &u);
+        return 0;
+    }
+    sdev->fs_frame[0] = sdev->rx_buf;
+    sdev->fs_len[0] = sizeof(sdev->rx_buf);
+    sdev->endpoints[0].ppBuffer = &sdev->fs_frame[0];
+    sdev->endpoints[0].pLength = &sdev->fs_len[0];
+    sdev->endpoints[0].nFrames = 1;
+    sdev->endpoints[0].flags = USB_FS_FLAG_SINGLE_SHORT_OK;
+    sdev->fs_frame[1] = sdev->tx_buf;   /* the bar has no OUT endpoint: tx_buf holds keyboard reports */
+    sdev->fs_len[1] = sizeof(sdev->tx_buf);
+    sdev->endpoints[1].ppBuffer = &sdev->fs_frame[1];
+    sdev->endpoints[1].pLength = &sdev->fs_len[1];
+    sdev->endpoints[1].nFrames = 1;
+    sdev->endpoints[1].flags = USB_FS_FLAG_SINGLE_SHORT_OK;
+    sdev->in_index = 0;
+    sdev->out_index = (opened & 2) ? 1 : 0xff;  /* reused: 1 = keyboard endpoint open */
+    sdev->has_out = 0;
+    sdev->use_fs = 1;
+    log_line("usb_hotplug: light gun: reading mouse 0x%02x%s, keyboard 0x%02x%s",
+             want[0], (opened & 1) ? "" : " (failed)", want[1], (opened & 2) ? "" : " (failed)");
+    return 1;
+}
+
+static void bar_start(usb_slot_device_t *dev, int idx)
+{
+    dev->fs_len[idx] = 64;
+    dev->endpoints[idx].timeout = 0; /* wait until the bar has something */
+    struct usb_fs_start s;
+    memset(&s, 0, sizeof(s));
+    s.ep_index = (uint8_t)idx;
+    ioctl(dev->fd, USB_FS_START, &s);
+}
+
+/* Ask the keyboard part for the keys held right now (HID GET_REPORT, input report).
+ * Returns the report length, or -1. */
+static int bar_get_keys(usb_slot_device_t *dev, uint8_t kb[8])
+{
+    struct usb_ctl_request req;
+    memset(&req, 0, sizeof(req));
+    memset(kb, 0, 8);
+    req.ucr_request.bmRequestType = 0xa1;
+    req.ucr_request.bRequest = 0x01;
+    USETW(req.ucr_request.wValue, 0x0100);
+    USETW(req.ucr_request.wIndex, 0);
+    USETW(req.ucr_request.wLength, 8);
+    req.ucr_data = kb;
+    req.ucr_flags = USB_SHORT_XFER_OK;
+    if (ioctl(dev->fd, USB_DO_REQUEST, &req) != 0) return -1;
+    return req.ucr_actlen;
+}
+
+static void *bar_reader_worker(void *arg)
+{
+    usb_slot_device_t *dev = (usb_slot_device_t *)arg;
+    lightgun_t g;
+    pad_state_t st;
+    lightgun_init(&g);
+    int kbd_on = dev->out_index == 1;
+    long last_push = 0, last_log = 0, last_poll = 0;
+    int gone = 0, mouse_n = 0, kbd_n = 0, logged_first = 0;
+    int bad[2] = {0, 0}, bad_logged = 0, last_status[2] = {0, 0};
+    /* GET_REPORT polling: proves itself once it shows a held key; then it can release stuck keys */
+    int poll_on = 1, poll_ok = 0, poll_fail = 0, poll_proven = 0, poll_logged = 0, poll_fixes = 0;
+
+    log_line("usb_hotplug: light gun reader started on slot %d (%s)", dev->slot, dev->dev_path);
+    bar_start(dev, 0);
+    if (kbd_on) bar_start(dev, 1);
+
+    while (!dev->stop_thread) {
+        int got = 0;
+        for (int guard = 0; guard < 16; guard++) {
+            struct usb_fs_complete c;
+            memset(&c, 0, sizeof(c));
+            if (ioctl(dev->fd, USB_FS_COMPLETE, &c) != 0) {
+                if (errno == EBUSY) gone = 0;
+                else gone++;
+                break;
+            }
+            gone = 0;
+            int idx = c.ep_index;
+            if (idx > 1) continue;
+            int status = (int)dev->endpoints[idx].status;
+            if (status == USB_ERR_NORMAL_COMPLETION || status == USB_ERR_SHORT_XFER) {
+                uint32_t n = dev->fs_len[idx];
+                const uint8_t *b = idx == 0 ? dev->rx_buf : dev->tx_buf;
+                if (n > 64) n = 64;
+                if (logged_first < 6 || (idx == 1 && logged_first < 30)) {
+                    logged_first++;
+                    log_line("usb_hotplug: light gun %s report %u bytes: %02x %02x %02x %02x %02x %02x %02x %02x",
+                             idx == 0 ? "mouse" : "keyboard", n, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+                }
+                if (idx == 0 && n >= 3 && b[0] == 0x02)
+                    log_line("usb_hotplug: light gun +/- report: %02x %02x", b[1], b[2]);
+                if (idx == 0) { if (lightgun_mouse_report(&g, b, n, now_ms())) mouse_n++; }
+                else { if (lightgun_kbd_report(&g, b, n)) kbd_n++; }
+                got = 1;
+            } else {
+                bad[idx]++;
+                last_status[idx] = status;
+                if (bad_logged < 20) {
+                    bad_logged++;
+                    log_line("usb_hotplug: light gun %s transfer status %d (len %u)",
+                             idx == 0 ? "mouse" : "keyboard", status, dev->fs_len[idx]);
+                }
+                if (status == USB_ERR_STALLED) {
+                    struct usb_fs_clear_stall_sync cs;
+                    memset(&cs, 0, sizeof(cs));
+                    cs.ep_index = (uint8_t)idx;
+                    ioctl(dev->fd, USB_FS_CLEAR_STALL_SYNC, &cs);
+                }
+                if (status == USB_ERR_CANCELLED && dev->stop_thread) continue;
+                usleep(2000);
+            }
+            if (!dev->stop_thread) bar_start(dev, idx);
+        }
+
+        long now = now_ms();
+        /* the keys held right now, asked directly every 25 ms: a lost key-up report can't leave a key stuck */
+        if (poll_on && now - last_poll >= 25) {
+            last_poll = now;
+            uint8_t kb[8];
+            int n = bar_get_keys(dev, kb);
+            if (n >= 3) {
+                poll_ok++;
+                int any = kb[2] != 0;
+                if (poll_logged < 5 && (any || poll_ok == 1)) {
+                    poll_logged++;
+                    log_line("usb_hotplug: light gun key poll %d bytes: %02x %02x %02x %02x %02x %02x %02x %02x",
+                             n, kb[0], kb[1], kb[2], kb[3], kb[4], kb[5], kb[6], kb[7]);
+                }
+                if (any && !poll_proven) {
+                    poll_proven = 1;
+                    log_line("usb_hotplug: light gun key poll works - it now decides when keys are released");
+                }
+                if (poll_proven) {
+                    if (g.mods != kb[0])
+                        log_line("usb_hotplug: light gun modifier keys 0x%02x (Home = PS if 0x08/0x80)", kb[0]);
+                    if (memcmp(g.keys, kb + 2, 6) != 0 || g.mods != kb[0]) {
+                        if (!any) poll_fixes++;
+                        lightgun_kbd_report(&g, kb, 8);
+                        got = 1;
+                    }
+                }
+            } else if (++poll_fail >= 20 && !poll_ok) {
+                poll_on = 0;
+                log_line("usb_hotplug: light gun key poll not supported by the bar (%s) - using its reports only",
+                         strerror(errno));
+            }
+        }
+
+        /* refresh at least every 20 ms: the bar only reports changes, and the
+         * virtual pad goes neutral without updates */
+        if (got || now - last_push >= 20) {
+            lightgun_state(&g, &st, now);
+            if (g.mode_changed) {
+                g.mode_changed = 0;
+                log_line("usb_hotplug: light gun aiming switched to %s",
+                         g.stick_mode == 2 ? "follow: the left stick moves the cursor (PS2 / Dreamcast)" :
+                         g.stick_mode ? "the left stick (MAME / RetroArch)" : "tilt (PSXS5)");
+                notify_ps5("Light gun: %s", g.stick_mode == 2 ? "FOLLOW mode (PS2 / Dreamcast)" :
+                           g.stick_mode ? "STICK mode (MAME)" : "TILT mode (PSXS5)");
+            }
+            if (g.keys_changed) {
+                g.keys_changed = 0;
+                log_line("usb_hotplug: light gun keys held: %02x %02x %02x %02x (mods %02x; 29 = 1, 28 = 2, 52/51/50/4f = up/down/left/right)",
+                         g.keys[0], g.keys[1], g.keys[2], g.keys[3], g.mods);
+            }
+            if (g.speed_changed) {
+                g.speed_changed = 0;
+                log_line("usb_hotplug: light gun follow speed %.2f screens/s", (double)g.follow_speed);
+                notify_ps5("Light gun follow speed: %.2f", (double)g.follow_speed);
+            }
+            st.conn_type = dev->conn_type;
+            st.vid = dev->vid;
+            st.pid = dev->pid;
+            snprintf(st.controller_name, sizeof(st.controller_name), "%s", dev->name);
+            vpad_update(dev->slot, &st);
+            last_push = now;
+        }
+        if (now - last_log >= 1000 && (mouse_n || kbd_n || bad[0] || bad[1] || poll_fixes)) {
+            last_log = now;
+            log_line("usb_hotplug: light gun aim %d,%d%s buttons 0x%08x (mouse %d, keyboard %d reports; errors %d/%d, last %d/%d; releases fixed %d)",
+                     (int)g.fx, (int)g.fy, g.offscreen ? " off screen" : "", (unsigned)st.buttons, mouse_n, kbd_n,
+                     bad[0], bad[1], last_status[0], last_status[1], poll_fixes);
+            mouse_n = kbd_n = bad[0] = bad[1] = poll_fixes = 0;
+        }
+        if (gone >= 200) {
+            log_line("usb_hotplug: light gun on slot %d is gone (%s) - letting go", dev->slot, strerror(errno));
+            dev->stop_thread = 1;
+            break;
+        }
+
+        usleep(2000);
+    }
+
+    for (int idx = 0; idx < 2; idx++) {
+        struct usb_fs_stop s;
+        memset(&s, 0, sizeof(s));
+        s.ep_index = (uint8_t)idx;
+        ioctl(dev->fd, USB_FS_STOP, &s);
+    }
+    struct usb_fs_uninit u;
+    memset(&u, 0, sizeof(u));
+    ioctl(dev->fd, USB_FS_UNINIT, &u);
+    dev->use_fs = 0;
+    log_line("usb_hotplug: light gun reader stopped for slot %d", dev->slot);
+    return NULL;
+}
+
 #endif /* __PROSPERO__ */
 
 static void *usb_reader_worker(void *arg)
@@ -776,6 +1076,14 @@ static void probe_usb_devices(void)
             sdev->stop_thread = 0;
 
 #ifdef __PROSPERO__
+            if (ctype == CTRL_MAYFLASH_BAR) {
+                if (!bar_setup(sdev)) {
+                    log_line("usb_hotplug: could not take over the light gun on %s, closing", path);
+                    close(fd);
+                    memset(sdev, 0, sizeof(usb_slot_device_t));
+                    continue;
+                }
+            } else
             if (!usb_fs_setup_device(sdev)) {
                 log_line("usb_hotplug: Failed to setup usb_fs for %s, closing", path);
                 close(fd);
@@ -800,6 +1108,11 @@ static void probe_usb_devices(void)
             sdev->conn_type = is_dongle ? CONN_USB_DONGLE_24G : CONN_USB_WIRED;
 
             vpad_add(slot, sdev->conn_type, ctrl_name);
+#ifdef __PROSPERO__
+            if (ctype == CTRL_MAYFLASH_BAR)
+                pthread_create(&sdev->thread, NULL, bar_reader_worker, sdev);
+            else
+#endif
             pthread_create(&sdev->thread, NULL, usb_reader_worker, sdev);
         }
     }
