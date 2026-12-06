@@ -8,6 +8,9 @@ Built on **[OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5)** by **[@
 
 **➡️ [Download Sharpshooter-PS5.elf](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases/latest)** (one payload with both the light gun and the wheel)
 
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/igorgump)
+*Enjoying it? A coffee helps me keep adding controllers ☕*
+
 ---
 
 ## 🔫 Sharpshooter: Wii Remote light gun for PS5
