@@ -34,6 +34,12 @@ usb_controller_type_t usb_identify_controller(uint16_t vid, uint16_t pid, const 
         return CTRL_THRUSTMASTER_T598;
     }
 
+    /* Mayflash DolphinBar in mode 2 (Wii Remote as an absolute mouse + keys) */
+    if (vid == 0x0079 && pid == 0x1802) {
+        if (name_out) *name_out = "Mayflash DolphinBar (Wii Remote light gun)";
+        return CTRL_MAYFLASH_BAR;
+    }
+
     /* Sony DualShock 4 */
     if (vid == 0x054c) {
         if (pid == 0x05c4 || pid == 0x09cc || pid == 0x0ba0) {

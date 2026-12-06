@@ -1,4 +1,5 @@
 #include "ps5_vpad.h"
+#include "lightgun.h"
 #include "shellui_inject.h"
 #include "log.h"
 #include "util.h"
@@ -58,6 +59,8 @@ typedef struct {
     pad_state_t     pad_state;      /* Latch state for continuous 250Hz injection */
     int             consecutive_insert_errors;
     int             ps_pending_on_ready;
+    float           aim_prev[4];    /* light gun: the tilt sent last time */
+    uint64_t        aim_prev_t;
 } internal_slot_t;
 
 static internal_slot_t g_slots[MAX_SLOTS];
@@ -713,6 +716,16 @@ void vpad_poll(long now)
             pad_time = (uint64_t)now * 1000ULL;
 #endif
             pad_data_from_state(&d, &g_slots[i].pad_state, pad_time);
+            if (g_slots[i].pad_state.has_aim) {
+                /* light gun: report the aim as a tilt, with the turning speed since last time */
+                internal_slot_t *s = &g_slots[i];
+                if (s->aim_prev_t == 0 || s->aim_prev[3] == 0.0f)
+                    memcpy(s->aim_prev, s->pad_state.aim_q, sizeof(s->aim_prev));
+                float dt = s->aim_prev_t && pad_time > s->aim_prev_t ? (float)(pad_time - s->aim_prev_t) / 1e6f : 0.0f;
+                if (dt > 0.1f) dt = 0.0f;
+                lightgun_fill_motion(&d, s->pad_state.aim_q, s->aim_prev, dt, LIGHTGUN_WRITE_ORIENT);
+                s->aim_prev_t = pad_time;
+            }
 
             int32_t handle = g_slots[i].handle;
             int32_t alt_handle = g_slots[i].alt_handle;
