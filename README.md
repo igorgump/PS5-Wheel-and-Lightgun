@@ -1,6 +1,8 @@
 # PS5 Wheel and Lightgun 🏎️🔫
 ### Thrustmaster T598 wheel and Wii Remote light gun on PS5, in games that only accept a controller
 
+> ⚠️ **You are on the `wheels` test branch.** It adds experimental support for more racing wheels and is **not** the released version. For the stable download, use the **[Latest release](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases/latest)** or the [main branch](https://github.com/igorgump/PS5-Wheel-and-Lightgun/tree/main).
+
 Built on **[OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5)** by **[@diegobarbosaa](https://github.com/diegobarbosaa)**. This fork adds two things:
 
 - **🔫 Sharpshooter:** a Wii Remote + Mayflash DolphinBar as a light gun in PS1, PS2, arcade and Dreamcast emulators.
@@ -87,6 +89,17 @@ Many PS5 games (and PS2 games in PS5SX2) only accept a controller. With this pay
 **Tested:** Star Wars: Galactic Racer ✅ · PS2 games via PS5SX2 (e.g. NFS Underground 2) ✅ · Sonic CrossWorlds ✅ · Fast & Furious Arcade (steering + centering force, no rumble from the game)
 
 Setup: base in **PC mode**. Rotation can be set on the wheel; most arcade games feel better at **270° or 360°**. Details: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md#%EF%B8%8F-thrustmaster-t598-wheel-as-a-controller).
+
+### 🧪 Other wheels (experimental)
+
+Support for more wheels is being added, even without owning them, thanks to testers. These are **beta** features: they come first as a **Pre-release** on the [Releases page](https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases).
+
+| Wheel | Status |
+|---|---|
+| **Logitech G29** | 🧪 Beta, not yet tested on real hardware. Set the switch on the wheel to **PS3**. Steering, pedals, buttons and a centering spring. |
+| **Other wheels** (Logitech G923 / G920, Thrustmaster T300RS / T248 / TX / T150 / TMX / TS-XW, Fanatec, Moza) | Not supported yet. When you plug one in, a PS5 notification asks you to share your OmniPad log. |
+
+**🙋 Help add your wheel:** plug it in with the payload loaded, move the wheel, press every button and pedal, then share the file `/data/anypad/anypad.log` (for example with an FTP app) in a [GitHub issue](https://github.com/igorgump/PS5-Wheel-and-Lightgun/issues). The log has what is needed to add the wheel.
 
 ---
 
