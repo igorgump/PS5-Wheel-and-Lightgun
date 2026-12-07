@@ -434,6 +434,22 @@ static int t598_send(usb_slot_device_t *dev, const uint8_t *pkt, int len, int if
 #if WHEELS_ENABLE
 /* ---- Other racing wheels (wheels.h): inspector, layout and force feedback ---- */
 
+/* Native-mode switches sent this session. Capped so a wheel that ignores the command
+ * (and keeps coming back in compatibility mode) is not switched over and over. */
+#define WHEEL_MAX_NATIVE_SWITCHES 3
+static int s_wheel_native_switches = 0;
+
+static uint16_t wheel_bcd(int fd)
+{
+#ifdef __PROSPERO__
+    struct usb_device_descriptor dd;
+    if (ioctl(fd, USB_GET_DEVICE_DESC, &dd) == 0) return UGETW(dd.bcdDevice);
+#else
+    (void)fd;
+#endif
+    return 0;
+}
+
 static void wheel_log_hex(const char *what, const uint8_t *p, int n)
 {
     char line[32 * 3 + 1];
@@ -923,13 +939,27 @@ static void *usb_reader_worker(void *arg)
     memset(&wl, 0, sizeof(wl));
     memset(&ws, 0, sizeof(ws));
     if (dev->type == CTRL_WHEEL) {
-        wp = wheel_find(dev->vid, dev->pid);
+        wp = wheel_find_dev(dev->vid, dev->pid, wheel_bcd(dev->fd));
 #ifdef __PROSPERO__
         if (!wheel_inspect(dev->fd, dev->vid, dev->pid, &wl, &wheel_iface))
             log_line("usb_hotplug: wheel: no steering axis found in the descriptors; logging raw reports only");
 #endif
         wheel_raw_until = now_ms() + WHEEL_RAW_LOG_SEC * 1000L;
-        notify_ps5("%s: experimental support. Please share your OmniPad log", dev->name);
+        if (wp && wp->lg_native_switch) {
+            /* Compatibility mode: ask for native mode; the wheel then disconnects and
+             * comes back under its own product ID, where it is set up for real. */
+            uint8_t pkt[7];
+            int len = wheel_lg_native_packet(wp, pkt);
+            s_wheel_native_switches++;
+            int ok = len > 0 && dev->fd >= 0 &&
+                     wheel_send(dev, pkt, len, wheel_iface, &wheel_use_ctrl, 50) == 0;
+            log_line("usb_hotplug: %s: native mode switch %s (attempt %d)",
+                     dev->name, ok ? "sent" : "FAILED", s_wheel_native_switches);
+            notify_ps5(ok ? "%s: switching to full mode (900 degrees)..."
+                          : "%s: could not switch to full mode. Please share your OmniPad log", dev->name);
+        } else {
+            notify_ps5("%s: experimental support. Please share your OmniPad log", dev->name);
+        }
 #ifdef __PROSPERO__
         if (wp && wp->ffb == WHEEL_FFB_LOGITECH && wl.ok && dev->fd >= 0) {
             uint8_t pkt[7];
@@ -1272,7 +1302,9 @@ static void probe_usb_devices(void)
 #if WHEELS_ENABLE
             /* Other racing wheels: only devices nothing above recognized */
             if (ctype == CTRL_UNKNOWN) {
-                const wheel_profile_t *w = wheel_find(vid, pid);
+                const wheel_profile_t *w = wheel_find_dev(vid, pid, wheel_bcd(fd));
+                if (w && w->lg_native_switch && s_wheel_native_switches >= WHEEL_MAX_NATIVE_SWITCHES)
+                    w = NULL; /* it keeps coming back in compatibility mode: leave it alone */
                 if (w && w->supported) {
                     ctype = CTRL_WHEEL;
                     ctrl_name = w->name;

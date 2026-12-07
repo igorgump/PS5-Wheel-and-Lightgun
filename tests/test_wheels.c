@@ -209,6 +209,61 @@ static void test_logitech_ffb(void)
     CHECK(wheel_lg_stop_packet(2, o) == 0);
 }
 
+/* Logitech G25: compatibility-mode detection by bcdDevice, native-mode command, native profile */
+static void test_g25(void)
+{
+    uint8_t o[7];
+    /* G25 in compatibility mode -> switch profile */
+    const wheel_profile_t *c = wheel_find_dev(0x046d, 0xc294, 0x1200);
+    CHECK(c && c->supported && c->lg_native_switch && c->ffb == WHEEL_FFB_NONE);
+    CHECK(wheel_find_dev(0x046d, 0xc294, 0x1234) == NULL || !wheel_find_dev(0x046d, 0xc294, 0x1234)->lg_native_switch); /* G27 */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x1238)->lg_native_switch); /* G27 */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x1350)->lg_native_switch); /* G29 */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x8900)->lg_native_switch); /* G29 (newer) */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x1300)->lg_native_switch); /* DFGT */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x1000)->lg_native_switch); /* DFP */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x0000)->lg_native_switch); /* real DF-EX / unknown */
+    CHECK(!wheel_find_dev(0x046d, 0xc294, 0x1000)->supported);        /* others stay inspector-only */
+    /* Same product ID from other makers is never switched */
+    CHECK(wheel_find_dev(0x044f, 0xc294, 0x1200) == NULL);
+    /* Every other device: wheel_find_dev == wheel_find, whatever bcdDevice says */
+    CHECK(wheel_find_dev(0x046d, 0xc24f, 0x1200) == wheel_find(0x046d, 0xc24f));
+    CHECK(wheel_find_dev(0x044f, 0xb696, 0x1200) == NULL); /* T598 */
+    CHECK(wheel_find_dev(0x0079, 0x1802, 0x1200) == NULL); /* DolphinBar */
+
+    /* Native-mode command: EXT_CMD16 from hid-lg4ff, only for the switch profile */
+    memset(o, 0xaa, sizeof(o));
+    CHECK(wheel_lg_native_packet(c, o) == 7);
+    CHECK(o[0] == 0xf8 && o[1] == 0x10 && o[2] == 0 && o[3] == 0 && o[4] == 0 && o[5] == 0 && o[6] == 0);
+    CHECK(wheel_lg_native_packet(wheel_find(0x046d, 0xc24f), o) == 0);
+    CHECK(wheel_lg_native_packet(NULL, o) == 0);
+
+    /* Native G25 */
+    const wheel_profile_t *g = wheel_find(0x046d, 0xc299);
+    CHECK(g && g->supported && !g->lg_native_switch && g->ffb == WHEEL_FFB_LOGITECH);
+    CHECK(wheel_find_dev(0x046d, 0xc299, 0x1200) == g);
+    CHECK(g->gas_axis == 1 && g->brake_axis == 2);
+
+    /* Input through a G25-style layout (same field shapes as the G29 descriptor above) */
+    wheel_layout_t l;
+    wheel_state_t s;
+    pad_state_t st;
+    uint8_t r[11];
+    CHECK(wheel_parse_report_desc(g29_like, sizeof(g29_like), &l));
+    memset(&s, 0, sizeof(s));
+    g29_report(r, 8, 0, 0x8000, 255, 255, 255); /* pedals at rest = 255 */
+    CHECK(wheel_parse_input(g, &l, &s, r, sizeof(r), &st));
+    CHECK(st.r2 == 0 && st.l2 == 0 && st.buttons == 0);
+    g29_report(r, 8, (1u << 4) | (1u << 6), 0x8000, 0, 128, 255); /* buttons 5, 7; gas full, brake half */
+    CHECK(wheel_parse_input(g, &l, &s, r, sizeof(r), &st));
+    CHECK(st.r2 == 255);
+    CHECK(st.l2 > 100 && st.l2 < 140);
+    CHECK((st.buttons & PAD_BTN_R1) && (st.buttons & PAD_BTN_CROSS));
+    g29_report(r, 8, 1u << 8, 0x8000, 255, 255, 255); /* gear 1 (button 9): unmapped */
+    CHECK(wheel_parse_input(g, &l, &s, r, sizeof(r), &st));
+    CHECK(st.buttons == 0);
+}
+
 int main(void)
 {
     test_wheel_list();
@@ -216,6 +271,7 @@ int main(void)
     test_descriptor();
     test_input();
     test_logitech_ffb();
+    test_g25();
     printf("test_wheels: %d/%d checks passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }

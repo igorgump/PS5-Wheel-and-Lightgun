@@ -57,10 +57,17 @@ typedef struct {
     uint8_t     gas_axis, brake_axis, clutch_axis;
     uint32_t    buttons[WHEEL_BUTTONS]; /* HID button n+1 -> PAD_* mask */
     wheel_ffb_t ffb;
+    int         lg_native_switch; /* 1 = Logitech wheel in compatibility mode: send the
+                                   * "switch to native mode" command, it then reconnects */
 } wheel_profile_t;
 
 /* A known wheel, or NULL. Only checked for devices nothing else claimed. */
 const wheel_profile_t *wheel_find(uint16_t vid, uint16_t pid);
+/* Same, but also tells apart wheels that share a product ID by their bcdDevice
+ * (Logitech G25/G27/DFGT/G29 all start as 046d:c294 in compatibility mode). */
+const wheel_profile_t *wheel_find_dev(uint16_t vid, uint16_t pid, uint16_t bcd_device);
+/* The "switch to native mode" command for a profile with lg_native_switch: 7, or 0 if none */
+int wheel_lg_native_packet(const wheel_profile_t *p, uint8_t out[7]);
 /* Any device from a wheel maker's wheel range (for the inspector), including unknown models */
 int wheel_is_candidate(uint16_t vid, uint16_t pid);
 
