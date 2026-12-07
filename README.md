@@ -97,6 +97,7 @@ Support for more wheels is being added, even without owning them, thanks to test
 | Wheel | Status |
 |---|---|
 | **Logitech G29** | 🧪 Beta, not yet tested on real hardware. Set the switch on the wheel to **PS3**. Steering, pedals, buttons and a centering spring. |
+| **Logitech G25** | 🧪 Beta, not yet tested on real hardware. Plug it in as usual: OmniPad switches it to full mode (900°, separate pedals) by itself. Steering, pedals, buttons and a centering spring. |
 | **Other wheels** (Logitech G923 / G920, Thrustmaster T300RS / T248 / TX / T150 / TMX / TS-XW, Fanatec, Moza) | Not supported yet. When you plug one in, a PS5 notification asks you to share your OmniPad log. |
 
 **🙋 Help add your wheel:** plug it in with the payload loaded, move the wheel, press every button and pedal, then share the file `/data/anypad/anypad.log` (for example with an FTP app) in a [GitHub issue](https://github.com/igorgump/PS5-Wheel-and-Lightgun/issues). The log has what is needed to add the wheel.

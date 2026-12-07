@@ -29,33 +29,52 @@
     PAD_BTN_PS,                                                      /* 25 PS */      \
     0, 0, 0, 0, 0, 0, 0 }
 
+/* Logitech G25 in native mode. Not checked on a real G25 yet: a best guess at the usual
+ * PC numbering (1-4 black shifter buttons, 5-6 paddles, 7-8 wheel buttons, 9-15 gears,
+ * 16-19 red shifter buttons). Gears are left unmapped. A tester's log will confirm it. */
+#define G25_BUTTONS {                                                                 \
+    PAD_BTN_CROSS, PAD_BTN_SQUARE, PAD_BTN_CIRCLE, PAD_BTN_TRIANGLE, /* 1-4 shifter */\
+    PAD_BTN_R1, PAD_BTN_L1,                                          /* 5-6 paddles */\
+    PAD_BTN_CROSS, PAD_BTN_CIRCLE,                                   /* 7-8 wheel   */\
+    0, 0, 0, 0, 0, 0, 0,                                             /* 9-15 gears  */\
+    PAD_BTN_OPTIONS, PAD_BTN_SHARE, PAD_BTN_R3, PAD_BTN_L3,          /* 16-19 red   */\
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+
+/* A G25 starts in compatibility mode (046d:c294, 200 degrees, combined pedals). It is
+ * taken over only to send it Linux hid-lg4ff's EXT_CMD16 "native mode" command; it then
+ * reconnects as 046d:c299 (900 degrees, separate pedals) and is used from there. */
+static const wheel_profile_t s_g25_compat = {
+    LG_VID, 0xc294, "Logitech G25 (compatibility mode)", 1, NULL,
+    WHEEL_AXIS_NONE, WHEEL_AXIS_NONE, WHEEL_AXIS_NONE, {0}, WHEEL_FFB_NONE, 1 };
+
 static const wheel_profile_t s_wheels[] = {
     /* Supported (experimental) */
     { LG_VID, 0xc24f, "Logitech G29 (PS3 mode)", 1, NULL,
-      2 /* Z = gas */, 5 /* Rz = brake */, 1 /* Y = clutch */, G29_BUTTONS, WHEEL_FFB_LOGITECH },
+      2 /* Z = gas */, 5 /* Rz = brake */, 1 /* Y = clutch */, G29_BUTTONS, WHEEL_FFB_LOGITECH, 0 },
+    { LG_VID, 0xc299, "Logitech G25", 1, NULL,
+      1 /* Y = gas */, 2 /* Z = brake */, 5 /* Rz = clutch */, G25_BUTTONS, WHEEL_FFB_LOGITECH, 0 },
 
     /* Inspector only, for now */
     { LG_VID, 0xc260, "Logitech G29 (PS4 mode)", 0,
-      "Set the G29 switch to PS3 to use it with OmniPad", 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc266, "Logitech G923 (PlayStation)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc267, "Logitech G923 (PlayStation)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc261, "Logitech G920 (Xbox mode)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc262, "Logitech G920", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc26d, "Logitech G923 (Xbox)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc26e, "Logitech G923 (Xbox)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc294, "Logitech wheel (compatibility mode)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc298, "Logitech Driving Force Pro", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc299, "Logitech G25", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc29a, "Logitech Driving Force GT", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { LG_VID, 0xc29b, "Logitech G27", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb66d, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb66e, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb66f, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb669, "Thrustmaster TX", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb677, "Thrustmaster T150", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb67f, "Thrustmaster TMX", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb689, "Thrustmaster TS-PC", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
-    { TM_VID, 0xb692, "Thrustmaster TS-XW", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE },
+      "Set the G29 switch to PS3 to use it with OmniPad", 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc266, "Logitech G923 (PlayStation)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc267, "Logitech G923 (PlayStation)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc261, "Logitech G920 (Xbox mode)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc262, "Logitech G920", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc26d, "Logitech G923 (Xbox)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc26e, "Logitech G923 (Xbox)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc294, "Logitech wheel (compatibility mode)", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc298, "Logitech Driving Force Pro", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc29a, "Logitech Driving Force GT", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { LG_VID, 0xc29b, "Logitech G27", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb66d, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb66e, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb66f, "Thrustmaster T300RS", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb669, "Thrustmaster TX", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb677, "Thrustmaster T150", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb67f, "Thrustmaster TMX", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb689, "Thrustmaster TS-PC", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
+    { TM_VID, 0xb692, "Thrustmaster TS-XW", 0, NULL, 0, 0, 0, {0}, WHEEL_FFB_NONE, 0 },
 };
 
 const wheel_profile_t *wheel_find(uint16_t vid, uint16_t pid)
@@ -63,6 +82,27 @@ const wheel_profile_t *wheel_find(uint16_t vid, uint16_t pid)
     for (size_t i = 0; i < sizeof(s_wheels) / sizeof(s_wheels[0]); i++)
         if (s_wheels[i].vid == vid && s_wheels[i].pid == pid) return &s_wheels[i];
     return NULL;
+}
+
+const wheel_profile_t *wheel_find_dev(uint16_t vid, uint16_t pid, uint16_t bcd)
+{
+    /* hid-lg4ff identifies the real wheel behind c294 by bcdDevice, checking G29, DFGT and
+     * G27 before G25 (a G27 also matches the G25 test). Only the G25 is switched here. */
+    if (vid == LG_VID && pid == 0xc294 &&
+        (bcd & 0xfff8) != 0x1350 && (bcd & 0xff00) != 0x8900 &&   /* G29 */
+        (bcd & 0xff00) != 0x1300 &&                               /* DFGT */
+        (bcd & 0xfff0) != 0x1230 &&                               /* G27 */
+        (bcd & 0xff00) == 0x1200)                                 /* G25 */
+        return &s_g25_compat;
+    return wheel_find(vid, pid);
+}
+
+int wheel_lg_native_packet(const wheel_profile_t *p, uint8_t out[7])
+{
+    if (!p || !p->lg_native_switch) return 0;
+    memset(out, 0, 7);
+    out[0] = 0xf8; out[1] = 0x10; /* EXT_CMD16: G25 native mode */
+    return 7;
 }
 
 int wheel_is_candidate(uint16_t vid, uint16_t pid)
