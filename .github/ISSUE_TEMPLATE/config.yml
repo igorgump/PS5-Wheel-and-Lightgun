@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ⬇️ Download the latest version
+    url: https://github.com/igorgump/PS5-Wheel-and-Lightgun/releases/latest
+    about: The stable, tested build is always the Latest release.
