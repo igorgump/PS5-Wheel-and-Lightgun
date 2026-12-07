@@ -1,0 +1,65 @@
+name: 🏎️ Wheel report
+description: Your wheel doesn't work, works partly, or you want it supported. Share its log here.
+title: "[Wheel] "
+labels: ["wheel"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping! Even if your wheel isn't supported yet, its log is what makes adding it possible.
+
+        **Before you send:** load the payload, plug in the wheel, turn it fully left and right, press every pedal and every button once, then get the log file `/data/anypad/anypad.log` from the PS5 (for example with an FTP app).
+  - type: input
+    id: wheel
+    attributes:
+      label: Wheel model
+      placeholder: e.g. Logitech G29, Thrustmaster T248X
+    validations:
+      required: true
+  - type: input
+    id: mode
+    attributes:
+      label: Mode on the wheel
+      description: The position of the mode switch or the mode shown on the wheel.
+      placeholder: e.g. PS3, PS4, PC, PS5
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Payload version
+      description: Which .elf did you load? The release name from the Releases page.
+      placeholder: e.g. v1.0.4-sharpshooter, or the wheels beta
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game or emulator
+      placeholder: e.g. Star Wars Galactic Racer, PS5SX2 (NFS Underground 2)
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick everything that works correctly.
+      options:
+        - label: The wheel is recognized (a PS5 notification appears)
+        - label: Steering
+        - label: Pedals
+        - label: Buttons and D-pad
+        - label: Force feedback / centering
+        - label: Rumble on the wheel
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong?
+      description: For example, a button needs two presses, steering feels too stiff, nothing happens.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Drag and drop `anypad.log` into this box. It holds the wheel's technical details (no personal data apart from the console's controller activity).
+    validations:
+      required: true
